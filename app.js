@@ -12,6 +12,8 @@ const IMAGE_DIR = process.env.IMAGE_DIR || "documents";
 if (!API_TOKEN) throw "API_TOKEN environment variable is required";
 if (!API_SECRET) throw "API_SECRET environment variable is required";
 
+let webhookServer;
+
 // Initialize
 (async () => {
   try {
@@ -27,16 +29,17 @@ if (!API_SECRET) throw "API_SECRET environment variable is required";
       console.log("Uploaded file", file);
     });
 
-    Promise.all(uploads).then(async () => {
-      await end(verificationId);
-      console.log("Ended verification");
+    await Promise.all(uploads);
+    await end(verificationId);
+    console.log("Ended verification");
 
-      console.log("Getting media for the verification session");
-      const media = await getMedia(verificationId);
-      console.log(JSON.stringify(media, null, 4));
-    });
+    console.log("Getting media for the verification session");
+    const media = await getMedia(verificationId);
+    console.log(JSON.stringify(media, null, 4));
   } catch (err) {
-    console.log(err);
+    console.error(err);
+    process.exitCode = 1;
+    webhookServer?.close();
   }
 })();
 
@@ -103,9 +106,11 @@ async function upload(verificationId, file) {
       API_URL + "/sessions/" + verificationId + "/media",
       options
     );
-    return response;
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
   } catch (err) {
-    console.log("upload method error", err);
+    throw new Error(`Failed to upload ${file}: ${err.message}`, { cause: err });
   }
 }
 
@@ -225,7 +230,7 @@ if (WEBHOOK_PORT) {
   });
 
   // Express 5 passes listen errors (e.g. EADDRINUSE) to the callback
-  app.listen(WEBHOOK_PORT, (error) => {
+  webhookServer = app.listen(WEBHOOK_PORT, (error) => {
     if (error) {
       throw error;
     }
